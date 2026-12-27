@@ -1,5 +1,5 @@
 <resources>
-    <style name="Theme.XingGui" parent="@android:style/Theme.Material.NoActionBar">
+    <style name="Theme.Gypsophila" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">#071014</item>
         <item name="android:colorAccent">#37E0B0</item>
         <item name="android:statusBarColor">#071014</item>

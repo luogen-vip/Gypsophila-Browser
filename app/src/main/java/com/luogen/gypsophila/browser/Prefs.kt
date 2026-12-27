@@ -1,0 +1,154 @@
+package com.luogen.gypsophila.browser
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+enum class SearchEngine(val label: String, val template: String) {
+    BAIDU("百度", "https://www.baidu.com/s?wd=%s"),
+    BING("必应", "https://www.bing.com/search?q=%s"),
+    GOOGLE("Google", "https://www.google.com/search?q=%s"),
+    DUCK("DuckDuckGo", "https://duckduckgo.com/?q=%s"),
+}
+
+data class PageEntry(val url: String, val title: String, val time: Long)
+
+data class DownloadEntry(val id: Long, val name: String, val url: String, val time: Long)
+
+class Prefs(context: Context) {
+    private val sp = context.getSharedPreferences("gypsophila.prefs", Context.MODE_PRIVATE)
+
+    var engine: SearchEngine
+        get() = runCatching { SearchEngine.valueOf(sp.getString("engine", SearchEngine.BAIDU.name)!!) }.getOrDefault(SearchEngine.BAIDU)
+        set(value) { sp.edit().putString("engine", value.name).apply() }
+
+    var javascript: Boolean
+        get() = sp.getBoolean("javascript", true)
+        set(value) { sp.edit().putBoolean("javascript", value).apply() }
+
+    var desktopMode: Boolean
+        get() = sp.getBoolean("desktop", false)
+        set(value) { sp.edit().putBoolean("desktop", value).apply() }
+
+    var darkPages: Boolean
+        get() = sp.getBoolean("dark_pages", true)
+        set(value) { sp.edit().putBoolean("dark_pages", value).apply() }
+
+    var trackingProtection: Boolean
+        get() = sp.getBoolean("tracking_protection", true)
+        set(value) { sp.edit().putBoolean("tracking_protection", value).apply() }
+
+    var lastHome: String
+        get() = sp.getString("last_home", "") ?: ""
+        set(value) { sp.edit().putString("last_home", value).apply() }
+
+    val history: List<PageEntry>
+        get() = decodePages(sp.getString("history", "[]"))
+
+    val bookmarks: List<PageEntry>
+        get() = decodePages(sp.getString("bookmarks", "[]"))
+
+    val downloads: List<DownloadEntry>
+        get() = decodeDownloads(sp.getString("downloads", "[]"))
+
+    fun isBookmarked(url: String): Boolean = bookmarks.any { it.url == url }
+
+    fun addHistory(url: String, title: String) {
+        if (!isWebUrl(url)) return
+        val cleanTitle = title.ifBlank { url }
+        val old = history.filterNot { it.url == url }
+        val merged = listOf(PageEntry(url, cleanTitle.take(160), System.currentTimeMillis())) + old
+        sp.edit().putString("history", encodePages(merged.take(300))).apply()
+    }
+
+    fun toggleBookmark(url: String, title: String): Boolean {
+        if (!isWebUrl(url)) return false
+        val current = bookmarks
+        val exists = current.any { it.url == url }
+        val next = if (exists) {
+            current.filterNot { it.url == url }
+        } else {
+            listOf(PageEntry(url, title.ifBlank { url }.take(160), System.currentTimeMillis())) + current.filterNot { it.url == url }
+        }
+        sp.edit().putString("bookmarks", encodePages(next.take(200))).apply()
+        return !exists
+    }
+
+    fun clearHistory() {
+        sp.edit().putString("history", "[]").apply()
+    }
+
+    fun addDownload(id: Long, name: String, url: String) {
+        val entry = DownloadEntry(id, name, url, System.currentTimeMillis())
+        val next = listOf(entry) + downloads.filterNot { it.id == id }
+        sp.edit().putString("downloads", encodeDownloads(next.take(100))).apply()
+    }
+
+    fun removeDownload(id: Long) {
+        sp.edit().putString("downloads", encodeDownloads(downloads.filterNot { it.id == id })).apply()
+    }
+
+    fun normalize(input: String): String {
+        val raw = input.trim()
+        if (raw.isEmpty()) return "about:blank"
+        if (raw.startsWith("http://") || raw.startsWith("https://") || raw.startsWith("file://") ||
+            raw.startsWith("about:") || raw.startsWith("data:") || raw.startsWith("javascript:")) return raw
+        val isDomain = Regex("^[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)+(?:[:/?#].*)?$").matches(raw) ||
+            raw.startsWith("localhost") || Regex("^[0-9.]+(?::[0-9]+)?(?:/.*)?$").matches(raw)
+        if (isDomain) return if (raw.startsWith("localhost") || raw.matches(Regex("^[0-9.]+(?::[0-9]+)?(?:/.*)?"))) "http://$raw" else "https://$raw"
+        val query = java.net.URLEncoder.encode(raw, Charsets.UTF_8)
+        return engine.template.format(query)
+    }
+
+    private fun isWebUrl(url: String): Boolean =
+        url.startsWith("http://") || url.startsWith("https://")
+
+    private fun encodePages(items: List<PageEntry>): String {
+        val arr = JSONArray()
+        items.forEach {
+            arr.put(JSONObject().apply {
+                put("url", it.url)
+                put("title", it.title)
+                put("time", it.time)
+            })
+        }
+        return arr.toString()
+    }
+
+    private fun decodePages(raw: String?): List<PageEntry> = runCatching {
+        val arr = JSONArray(raw ?: "[]")
+        buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val url = obj.optString("url")
+                if (!isWebUrl(url)) continue
+                add(PageEntry(url, obj.optString("title", url), obj.optLong("time")))
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    private fun encodeDownloads(items: List<DownloadEntry>): String {
+        val arr = JSONArray()
+        items.forEach {
+            arr.put(JSONObject().apply {
+                put("id", it.id)
+                put("name", it.name)
+                put("url", it.url)
+                put("time", it.time)
+            })
+        }
+        return arr.toString()
+    }
+
+    private fun decodeDownloads(raw: String?): List<DownloadEntry> = runCatching {
+        val arr = JSONArray(raw ?: "[]")
+        buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optLong("id")
+                if (id <= 0L) continue
+                add(DownloadEntry(id, obj.optString("name", "下载文件"), obj.optString("url"), obj.optLong("time")))
+            }
+        }
+    }.getOrDefault(emptyList())
+}

@@ -1,4 +1,4 @@
-package com.luogen.xinggui.ui
+package com.luogen.gypsophila.ui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -47,7 +47,7 @@ private val type = Typography(
 )
 
 @Composable
-fun XingGuiTheme(content: @Composable () -> Unit) {
+fun GypsophilaTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = scheme, typography = type, content = content)
 }
 

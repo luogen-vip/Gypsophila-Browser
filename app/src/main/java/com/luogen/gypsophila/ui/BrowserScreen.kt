@@ -1,7 +1,11 @@
-package com.luogen.xinggui.ui
+package com.luogen.gypsophila.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -16,16 +20,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,15 +63,18 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.luogen.xinggui.browser.BrowserController
-import com.luogen.xinggui.browser.BrowserTab
-import com.luogen.xinggui.browser.SearchEngine
+import com.luogen.gypsophila.browser.BrowserController
+import com.luogen.gypsophila.browser.BrowserTab
+import com.luogen.gypsophila.browser.DownloadEntry
+import com.luogen.gypsophila.browser.PageEntry
+import com.luogen.gypsophila.browser.SearchEngine
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoView
-import java.net.URLDecoder
-import kotlin.math.abs
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-private enum class Panel { None, Address, Menu, Tabs, Settings }
+private enum class Panel { None, Address, Menu, Tabs, Settings, Bookmarks, History, Downloads }
 
 private fun hostOf(url: String): String {
     if (url.isBlank()) return ""
@@ -90,6 +94,17 @@ private fun pathOf(url: String): String {
     }.getOrDefault("")
 }
 
+private fun timeText(time: Long): String =
+    if (time <= 0) "" else SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(time))
+
+private fun copyText(context: Context, label: String, text: String) {
+    runCatching {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText(label, text))
+        Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
+    }
+}
+
 @Composable
 fun BrowserScreen(controller: BrowserController, onExit: () -> Unit) {
     val active = controller.active
@@ -98,11 +113,13 @@ fun BrowserScreen(controller: BrowserController, onExit: () -> Unit) {
     var findText by remember { mutableStateOf("") }
     val context = LocalContext.current
 
-    LaunchedEffect(active?.id) { findOpen = false }
+    LaunchedEffect(active?.id) { findOpen = false; panel = Panel.None }
+    LaunchedEffect(controller.revision) { }
 
-    BackHandler(enabled = panel != Panel.None || findOpen || active?.canBack == true) {
+    BackHandler(enabled = active?.fullscreen == true || panel != Panel.None || findOpen || active?.canBack == true) {
         when {
-            panel != Panel.None -> panel = Panel.None
+            active?.fullscreen == true -> active.exitFullscreen()
+            panel != Panel.None -> { active?.clearContextMenu(); panel = Panel.None }
             findOpen -> { active?.session?.finder?.clear(); findOpen = false; findText = "" }
             active?.canBack == true -> active.back()
             else -> onExit()
@@ -110,15 +127,21 @@ fun BrowserScreen(controller: BrowserController, onExit: () -> Unit) {
     }
 
     Box(Modifier.fillMaxSize().background(Ink.Night)) {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            TopBar(
-                tab = active,
-                onBack = { active?.back() },
-                onReload = { if (active?.loading == true) active.stop() else active?.reload() },
-                onAddress = { panel = Panel.Address },
-                onMenu = { panel = Panel.Menu },
-            )
-            ProgressLine(active?.progress ?: 0, active?.loading == true)
+        Column(Modifier.fillMaxSize().then(if (active?.fullscreen == true) Modifier else Modifier.statusBarsPadding())) {
+            if (active?.fullscreen != true) {
+                TopBar(
+                    tab = active,
+                    onBack = { active?.back() },
+                    onReload = { if (active?.loading == true) active.stop() else active?.reload() },
+                    onAddress = { panel = Panel.Address },
+                    onBookmark = {
+                        controller.toggleBookmark(active)
+                        Toast.makeText(context, if (active?.bookmarked == true) "已收藏" else "已取消收藏", Toast.LENGTH_SHORT).show()
+                    },
+                    onMenu = { panel = Panel.Menu },
+                )
+                ProgressLine(active?.progress ?: 0, active?.loading == true)
+            }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (active != null) {
                     GeckoHost(active)
@@ -143,21 +166,39 @@ fun BrowserScreen(controller: BrowserController, onExit: () -> Unit) {
                             onClose = { active.session.finder.clear(); findText = ""; findOpen = false },
                         )
                     }
+                    if (active.fullscreen) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(14.dp).align(Alignment.TopEnd),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            Text(
+                                "退出全屏",
+                                color = Ink.Paper,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clip(RoundedCornerShape(14.dp))
+                                    .background(Ink.Night.copy(alpha = .72f)).clickable { active.exitFullscreen() }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
                 } else {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text("没有可用标签页", color = Ink.Muted)
                     }
                 }
             }
-            BottomBar(
-                tab = active,
-                count = controller.tabs.size,
-                onBack = { active?.back() },
-                onForward = { active?.forward() },
-                onHome = { active?.load("about:blank") },
-                onTabs = { panel = Panel.Tabs },
-                onMenu = { panel = Panel.Menu },
-            )
+            if (active?.fullscreen != true) {
+                BottomBar(
+                    tab = active,
+                    count = controller.tabs.size,
+                    onBack = { active?.back() },
+                    onForward = { active?.forward() },
+                    onHome = { active?.load("about:blank") },
+                    onTabs = { panel = Panel.Tabs },
+                    onMenu = { panel = Panel.Menu },
+                )
+            }
         }
 
         if (panel != Panel.None) {
@@ -177,6 +218,9 @@ fun BrowserScreen(controller: BrowserController, onExit: () -> Unit) {
                     onTabs = { panel = Panel.Tabs },
                     onSettings = { panel = Panel.Settings },
                     onFind = { panel = Panel.None; findOpen = true },
+                    onBookmarks = { panel = Panel.Bookmarks },
+                    onHistory = { panel = Panel.History },
+                    onDownloads = { panel = Panel.Downloads },
                     onShare = {
                         val u = active?.url.orEmpty()
                         if (u.isNotBlank() && u != "about:blank") {
@@ -198,8 +242,33 @@ fun BrowserScreen(controller: BrowserController, onExit: () -> Unit) {
                     controller = controller,
                     onClose = { panel = Panel.None },
                 )
+                Panel.Bookmarks -> BookmarksPanel(
+                    controller = controller,
+                    onClose = { panel = Panel.None },
+                )
+                Panel.History -> HistoryPanel(
+                    controller = controller,
+                    onClose = { panel = Panel.None },
+                )
+                Panel.Downloads -> DownloadsPanel(
+                    controller = controller,
+                    onClose = { panel = Panel.None },
+                )
                 Panel.None -> Unit
             }
+        }
+
+        val link = active?.contextLink
+        val text = active?.contextText
+        if (link != null || text != null) {
+            ContextMenuDialog(
+                link = link,
+                text = text,
+                onOpenLink = { controller.newTab(it); active?.clearContextMenu() },
+                onCopyLink = { copyText(context, "链接", it); active?.clearContextMenu() },
+                onCopyText = { copyText(context, "文字", it); active?.clearContextMenu() },
+                onDismiss = { active?.clearContextMenu() },
+            )
         }
     }
 }
@@ -210,6 +279,7 @@ private fun TopBar(
     onBack: () -> Unit,
     onReload: () -> Unit,
     onAddress: () -> Unit,
+    onBookmark: () -> Unit,
     onMenu: () -> Unit,
 ) {
     Row(
@@ -224,6 +294,7 @@ private fun TopBar(
             modifier = Modifier.weight(1f),
             onClick = onAddress,
         )
+        Glyph(if (tab?.bookmarked == true) "★" else "☆", enabled = tab?.url?.startsWith("http") == true, onClick = onBookmark)
         Glyph(if (tab?.loading == true) "×" else "↻", onClick = onReload)
         Glyph("⋮", onClick = onMenu)
     }
@@ -292,8 +363,8 @@ private fun HomePage(engine: SearchEngine, onGo: (String) -> Unit) {
                 OrbitMark()
                 Spacer(Modifier.width(14.dp))
                 Column {
-                    Text("星轨", color = Ink.Paper, fontSize = 38.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                    Text("GYPSOPHILA  /  ARM64", color = Ink.Mint, fontSize = 10.sp, letterSpacing = 2.sp)
+                    Text("满天星", color = Ink.Paper, fontSize = 38.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                    Text("MANTIANXING  /  GYPSOPHILA  /  ARM64", color = Ink.Mint, fontSize = 10.sp, letterSpacing = 1.sp)
                 }
             }
             Spacer(Modifier.height(26.dp))
@@ -447,8 +518,8 @@ private fun Scrim(onDismiss: () -> Unit) {
 private fun PanelFrame(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                .background(Ink.Deep).navigationBarsPadding().imePadding().padding(horizontal = 20.dp, vertical = 18.dp)
+            Modifier.fillMaxWidth().heightIn(max = 520.dp).clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .background(Ink.Deep).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 18.dp)
                 .verticalScroll(rememberScrollState()),
         ) {
             Box(Modifier.fillMaxWidth().height(3.dp).widthIn(max = 46.dp).background(Ink.Line).align(Alignment.CenterHorizontally))
@@ -474,7 +545,7 @@ private fun AddressPanel(
         Box(Modifier.fillMaxSize().padding(top = 64.dp, start = 14.dp, end = 14.dp), contentAlignment = Alignment.TopCenter) {
             Column(
                 Modifier.fillMaxWidth().widthIn(max = 560.dp).clip(RoundedCornerShape(22.dp)).background(Ink.Deep)
-                    .border(1.dp, Ink.Line, RoundedCornerShape(22.dp)).imePadding().padding(16.dp),
+                    .border(1.dp, Ink.Line, RoundedCornerShape(22.dp)).padding(16.dp),
             ) {
                 Row(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(23.dp))
                     .background(Ink.Panel).border(1.dp, Ink.Line, RoundedCornerShape(23.dp)).padding(horizontal = 16.dp),
@@ -507,7 +578,6 @@ private fun AddressPanel(
                     Text("前往", color = Ink.Mint, fontSize = 14.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = {
                             if (text.isNotBlank()) { onGo(text); keyboard?.hide() }
-                            Unit
                         }).padding(horizontal = 14.dp, vertical = 9.dp))
                 }
             }
@@ -523,6 +593,9 @@ private fun MenuPanel(
     onTabs: () -> Unit,
     onSettings: () -> Unit,
     onFind: () -> Unit,
+    onBookmarks: () -> Unit,
+    onHistory: () -> Unit,
+    onDownloads: () -> Unit,
     onShare: () -> Unit,
     onExternal: () -> Unit,
 ) {
@@ -531,6 +604,13 @@ private fun MenuPanel(
         Spacer(Modifier.height(10.dp))
         MenuRow("新标签页", "＋") { controller.newTab(null); onClose() }
         MenuRow("标签页", "${controller.tabs.size}") { onTabs() }
+        MenuRow(if (tab?.bookmarked == true) "取消收藏" else "收藏此页", if (tab?.bookmarked == true) "★" else "☆") {
+            controller.toggleBookmark(tab)
+            onClose()
+        }
+        MenuRow("书签", "${controller.prefs.bookmarks.size}") { onBookmarks() }
+        MenuRow("历史记录", "${controller.prefs.history.size}") { onHistory() }
+        MenuRow("下载管理", "${controller.prefs.downloads.size}") { onDownloads() }
         MenuRow("刷新页面", "↻") { tab?.reload(); onClose() }
         MenuRow("页内查找", "⌕") { onFind() }
         MenuRow("分享链接", "↗") { onShare(); onClose() }
@@ -588,6 +668,105 @@ private fun TabsPanel(controller: BrowserController, onClose: () -> Unit) {
 }
 
 @Composable
+private fun PageRow(entry: PageEntry, trailing: @Composable () -> Unit = {}, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(entry.title.ifBlank { entry.url }, color = Ink.Paper, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(hostOf(entry.url), color = Ink.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(timeText(entry.time), color = Ink.Muted, fontSize = 10.sp)
+            trailing()
+        }
+    }
+}
+
+@Composable
+private fun BookmarksPanel(controller: BrowserController, onClose: () -> Unit) {
+    PanelFrame(onClose) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("书签", color = Ink.Paper, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text("${controller.prefs.bookmarks.size}", color = Ink.Muted, fontSize = 12.sp)
+        }
+        Spacer(Modifier.height(8.dp))
+        if (controller.prefs.bookmarks.isEmpty()) {
+            Text("还没有收藏页面\n在页面地址栏右侧点 ☆ 即可收藏", color = Ink.Muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 24.dp))
+        }
+        controller.prefs.bookmarks.forEach { entry ->
+            PageRow(entry, trailing = {
+                Text("移除", color = Ink.Muted, fontSize = 11.sp, modifier = Modifier.clickable {
+                    controller.removeBookmark(entry)
+                }.padding(vertical = 4.dp))
+            }) {
+                controller.active?.load(entry.url) ?: controller.newTab(entry.url)
+                onClose()
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryPanel(controller: BrowserController, onClose: () -> Unit) {
+    PanelFrame(onClose) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("历史记录", color = Ink.Paper, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text("清空", color = Ink.Muted, fontSize = 12.sp, modifier = Modifier.clickable {
+                controller.clearHistory()
+            }.padding(8.dp))
+        }
+        Spacer(Modifier.height(8.dp))
+        if (controller.prefs.history.isEmpty()) {
+            Text("还没有浏览记录", color = Ink.Muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 24.dp))
+        }
+        controller.prefs.history.forEach { entry ->
+            PageRow(entry) {
+                controller.active?.load(entry.url) ?: controller.newTab(entry.url)
+                onClose()
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadsPanel(controller: BrowserController, onClose: () -> Unit) {
+    PanelFrame(onClose) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("下载管理", color = Ink.Paper, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text("${controller.prefs.downloads.size}", color = Ink.Muted, fontSize = 12.sp)
+        }
+        Spacer(Modifier.height(8.dp))
+        if (controller.prefs.downloads.isEmpty()) {
+            Text("还没有下载记录\n网页触发下载后，会在这里出现", color = Ink.Muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 24.dp))
+        }
+        controller.prefs.downloads.forEach { entry ->
+            DownloadRow(entry, controller)
+        }
+    }
+}
+
+@Composable
+private fun DownloadRow(entry: DownloadEntry, controller: BrowserController) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(entry.name, color = Ink.Paper, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(hostOf(entry.url), color = Ink.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(timeText(entry.time), color = Ink.Muted, fontSize = 10.sp)
+        }
+        Text("打开", color = Ink.Mint, fontSize = 12.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp))
+            .clickable { controller.openDownload(entry) }.padding(horizontal = 10.dp, vertical = 6.dp))
+        Text("删除", color = Ink.Muted, fontSize = 12.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp))
+            .clickable { controller.removeDownload(entry) }.padding(horizontal = 10.dp, vertical = 6.dp))
+    }
+}
+
+@Composable
 private fun SettingsPanel(controller: BrowserController, onClose: () -> Unit) {
     val p = controller.prefs
     PanelFrame(onClose) {
@@ -605,10 +784,12 @@ private fun SettingsPanel(controller: BrowserController, onClose: () -> Unit) {
         ToggleRow("允许网页运行 JavaScript", p.javascript) { controller.setJavascript(it) }
         ToggleRow("电脑模式 User-Agent", p.desktopMode) { p.desktopMode = it; controller.active?.setDesktop(it) }
         ToggleRow("深色网页配色", p.darkPages) { controller.setDarkPages(it) }
+        ToggleRow("跟踪保护与广告拦截", p.trackingProtection) { controller.setTrackingProtection(it) }
         Spacer(Modifier.height(14.dp))
-        Text("星轨浏览器 0.1.0", color = Ink.Paper, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text("满天星浏览器 0.1.0", color = Ink.Paper, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Text("内核：满天星 0902 / Gecko 162 / arm64", color = Ink.Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
         Text("全部页面与会话由 GeckoSession 渲染，不复用系统 WebView。", color = Ink.Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
+        Text("相机、麦克风、定位、通知和文件上传已接 Gecko 原生回调。", color = Ink.Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
         Spacer(Modifier.height(8.dp))
     }
 }
@@ -624,6 +805,40 @@ private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
         Box(Modifier.width(40.dp).height(22.dp).clip(RoundedCornerShape(11.dp))
             .background(if (checked) Ink.Mint else Ink.Line).clickable { onChange(!checked) }, contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart) {
             Box(Modifier.padding(horizontal = 3.dp).size(16.dp).clip(CircleShape).background(if (checked) Ink.Night else Ink.Muted))
+        }
+    }
+}
+
+@Composable
+private fun ContextMenuDialog(
+    link: String?,
+    text: String?,
+    onOpenLink: (String) -> Unit,
+    onCopyLink: (String) -> Unit,
+    onCopyText: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.fillMaxWidth().widthIn(max = 420.dp).clip(RoundedCornerShape(22.dp)).background(Ink.Deep)
+                    .border(1.dp, Ink.Line, RoundedCornerShape(22.dp)).padding(18.dp),
+            ) {
+                Text("页面菜单", color = Ink.Paper, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                if (!link.isNullOrBlank()) {
+                    Text(link, color = Ink.Muted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(8.dp))
+                    MenuRow("在新标签打开链接", "↗") { onOpenLink(link) }
+                    MenuRow("复制链接", "⧉") { onCopyLink(link) }
+                }
+                if (!text.isNullOrBlank()) {
+                    Text(text, color = Ink.Muted, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(8.dp))
+                    MenuRow("复制文字", "⧉") { onCopyText(text) }
+                }
+                MenuRow("取消", "×") { onDismiss() }
+            }
         }
     }
 }

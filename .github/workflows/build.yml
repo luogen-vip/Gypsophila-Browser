@@ -1,4 +1,4 @@
-name: Build
+name: Build Gypsophila Browser
 
 on:
   push:
@@ -30,34 +30,47 @@ jobs:
 
       - name: Decode signing keystore
         env:
-          KEYSTORE_B64: ${{ secrets.XG_KEYSTORE_B64 }}
+          KEYSTORE_B64: ${{ secrets.MTX_KEYSTORE_B64 }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/xg-release.keystore"
-            echo "XG_STORE_FILE=$RUNNER_TEMP/xg-release.keystore" >> "$GITHUB_ENV"
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/mtx-release.keystore"
+            echo "MTX_STORE_FILE=$RUNNER_TEMP/mtx-release.keystore" >> "$GITHUB_ENV"
           fi
 
       - name: Build release APK
         env:
-          XG_STORE_PASSWORD: ${{ secrets.XG_STORE_PASSWORD }}
-          XG_KEY_ALIAS: ${{ secrets.XG_KEY_ALIAS }}
-          XG_KEY_PASSWORD: ${{ secrets.XG_KEY_PASSWORD }}
+          MTX_STORE_PASSWORD: ${{ secrets.MTX_STORE_PASSWORD }}
+          MTX_KEY_ALIAS: ${{ secrets.MTX_KEY_ALIAS }}
+          MTX_KEY_PASSWORD: ${{ secrets.MTX_KEY_PASSWORD }}
         run: bash ./gradlew assembleRelease --no-daemon --stacktrace
 
       - name: Rename APK
         run: |
           V=$(grep -o 'versionName = "[^"]*"' app/build.gradle.kts | head -1 | cut -d'"' -f2)
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk "dist/xinggui-browser-${V}-release.apk"
+          cp app/build/outputs/apk/release/app-release.apk "dist/gypsophila-browser-${V}-release.apk"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: xinggui-browser-apk
+          name: gypsophila-browser-apk
           path: dist/*.apk
 
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          name: 满天星浏览器 ${{ github.ref_name }}
           files: dist/*.apk
-          generate_release_notes: true
+          body: |
+            ## 满天星浏览器 0.1.0
+
+            从零重写的安卓浏览器首版，界面沿用星轨视觉，应用名、包名、仓库和发行版全部切换为满天星。
+
+            - 内核：`gypsophila-android-v0.1-20261227-0902` 的 `geckoview-release.aar`，arm64 优化版
+            - 包名：`com.luogen.gypsophila`
+            - 仅 `arm64-v8a`，最低 Android 8.0
+
+            已接入：多标签、地址栏搜索、前进后退刷新、书签、历史、下载管理与打开、页内查找、分享、电脑模式、深色网页配色、跟踪保护、相机/麦克风/定位/通知权限、文件上传、长按菜单、视频全屏。
+
+            当前没有连接真机，安装后的启动、首屏加载、权限弹窗、文件选择、视频全屏需要你实际验收。
+          generate_release_notes: false

@@ -1,11 +1,11 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 
 android {
-    namespace = "com.luogen.xinggui"
+    namespace = "com.luogen.gypsophila"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.luogen.xinggui"
+        applicationId = "com.luogen.gypsophila"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
@@ -16,12 +16,12 @@ android {
 
     signingConfigs {
         create("release") {
-            val sf = System.getenv("XG_STORE_FILE") ?: project.findProperty("XG_STORE_FILE")?.toString() ?: ""
+            val sf = System.getenv("MTX_STORE_FILE") ?: project.findProperty("MTX_STORE_FILE")?.toString() ?: ""
             if (sf.isNotEmpty()) {
                 storeFile = file(sf)
-                storePassword = System.getenv("XG_STORE_PASSWORD") ?: project.findProperty("XG_STORE_PASSWORD")?.toString()
-                keyAlias = System.getenv("XG_KEY_ALIAS") ?: project.findProperty("XG_KEY_ALIAS")?.toString()
-                keyPassword = System.getenv("XG_KEY_PASSWORD") ?: project.findProperty("XG_KEY_PASSWORD")?.toString()
+                storePassword = System.getenv("MTX_STORE_PASSWORD") ?: project.findProperty("MTX_STORE_PASSWORD")?.toString()
+                keyAlias = System.getenv("MTX_KEY_ALIAS") ?: project.findProperty("MTX_KEY_ALIAS")?.toString()
+                keyPassword = System.getenv("MTX_KEY_PASSWORD") ?: project.findProperty("MTX_KEY_PASSWORD")?.toString()
             }
         }
     }

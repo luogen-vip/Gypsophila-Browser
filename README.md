@@ -1,13 +1,13 @@
-# 星轨浏览器 (XingGui Browser)
+# 满天星浏览器 (Gypsophila Browser)
 
-一套从零开始写的安卓浏览器，渲染内核固定为满天星 GeckoView。它不复用青枫浏览器的界面、页面代码或资源，包名、主题、会话管理和交互都是新写的，专门按 Gecko 的能力设计，避免在旧 WebView 代码上反复打补丁。
+一套从零开始写的安卓浏览器，渲染内核固定为满天星 GeckoView。它不复用青枫浏览器的界面、页面代码或资源，包名、主题、会话管理和交互都是新写的，专门按 Gecko 的能力设计。
 
-- 包名：`com.luogen.xinggui`
+- 包名：`com.luogen.gypsophila`
 - 版本：`0.1.0`
 - 仅 `arm64-v8a`
 - 最低 Android 8.0（API 26）
-- 应用名：星轨浏览器
-- 与青枫浏览器、青枫·满天星可同时安装
+- 应用名：满天星浏览器
+- 与青枫浏览器、青枫·满天星、旧星轨测试包均可同时安装
 
 ## 内核
 
@@ -21,28 +21,36 @@
 
 官方 AAR 元数据要求 `compileSdk 37`；本工程用 `compileSdk 35`，只把 AAR 内 `aar-metadata.properties` 的 `minCompileSdk` 改为 35，`classes.jar` 与 JNI `.so` 未改动。成品 APK 内 `libxul.so` 已与原始 0902 AAR 比对，SHA-256 完全一致。
 
-> `runner-specs` 的 PGO 工作流目前产出的是引擎 tar 和 `pgo-profdata`，还没有发布 PGO 版 GeckoView AAR。等 PGO AAR 发布后，直接替换 `app/libs/geckoview-release.aar` 即可，无需改代码。
+`gypsophila-pgo-20261227-1244` 是桌面 x86-64 PGO 引擎包，不是安卓 GeckoView AAR，不能直接塞进安卓浏览器；安卓端当前最新仍是 0902。等发布 PGO 版安卓 AAR 后，直接替换 `app/libs/geckoview-release.aar` 即可。
 
-## 首版功能
+## 已接入
 
 - 自定义深色「星轨」界面：墨绿底、薄荷色强调、星点点阵，不使用青枫的白色卡片布局。
 - 多标签页：新建、切换、关闭，每个标签独立 `GeckoSession`。
 - 地址栏：网址识别、百度/必应/Google/DuckDuckGo 搜索、自动补全协议。
 - 导航：前进、后退、刷新、停止、进度条、页面标题、HTTPS 状态点。
 - 首页：独立星轨首页、搜索框、常用站点快捷入口。
-- 操作面板：新标签、标签管理、分享链接、系统浏览器打开、电脑模式 UA、页内查找。
-- 设置：搜索引擎、JavaScript 开关、电脑模式、深色网页配色。
-- 下载：接管 `onExternalResponse`，通过系统 `DownloadManager` 下载并通知。
-- 网页弹窗：`alert` 自动关闭并 Toast 提示，`confirm` 默认确认第一项，`prompt` 回填默认值，避免网页卡死。
-- 内核 prefs：扩展签名、WebGPU、PaymentRequest、8 个内容进程、HTTP/3、RCWN、连接数、预连接、预测、缓存等，在 runtime 启动前写入 YAML。
+- 收藏：地址栏星标、书签列表、取消收藏。
+- 历史：自动记录网页标题与地址，可打开、可清空。
+- 下载：接管 `onExternalResponse`，系统 `DownloadManager` 下载；下载列表可打开或删除文件。
+- 页内查找、分享链接、系统浏览器打开、电脑模式 UA。
+- 权限：相机、麦克风、定位、通知走 Android 运行时授权，再回传 Gecko；网页权限请求由 `PermissionDelegate` 处理。
+- 文件上传：`FilePrompt` 接系统文件选择器，支持单选/多选。
+- 长按菜单：链接可新标签打开或复制，文字可复制。
+- 视频全屏：`ContentDelegate.onFullScreen` 接管，隐藏上下栏与系统栏，可退出全屏。
+- 设置：搜索引擎、JavaScript、电脑模式、深色网页配色、跟踪保护。
+- 内核 prefs：扩展签名、WebGPU、PaymentRequest、8 个内容进程、HTTP/3、RCWN、连接数、预连接、预测、缓存、自动播放等，在 runtime 启动前写入 YAML。
+- 网页弹窗：`alert` 自动关闭并 Toast 提示，`confirm`/`prompt` 有兜底，避免网页卡死。
 
-## 首版明确没做
+## 仍有限制
 
-- 摄像头/麦克风/定位权限的交互式授权面板；首版先不弹自定义授权，网页权限请求按 Gecko 默认处理。
-- 文件上传选择器、网页右键长按菜单、视频全屏按钮接管、PDF 导出、网页打包。
-- 账号登录、书签、历史、广告拦截、用户脚本、扩展商店。
+- 没有做密码保存/自动填充的完整 UI，`loginAutofillEnabled` 只打开了内核侧能力。
+- 没有做扩展商店、用户脚本管理器、独立广告拦截规则订阅；当前只有 Gecko 跟踪保护。
+- 没有做网页打包 APK、PDF 导出、视频嗅探、后台播放控制。
+- 没有做真正的账号同步。
+- 当前环境没有连接安卓真机或 arm64 模拟器，构建与内核文件一致性已验证，但启动、首屏加载、权限弹窗、文件选择、全屏视频需要在真机上验收。
 
-这些不是假实现，是这一版尚未接入；后续在 `BrowserTab` / `GeckoSessionAdapters` 上逐项加，不再回到系统 WebView。
+这些不是假实现，是后续版本逐项接入。
 
 ## 构建
 
@@ -50,7 +58,7 @@
 ./gradlew assembleRelease
 ```
 
-签名通过环境变量注入：`XG_STORE_FILE`、`XG_STORE_PASSWORD`、`XG_KEY_ALIAS`、`XG_KEY_PASSWORD`。GitHub Actions 见 `.github/workflows/build.yml`，推送 `v*` 标签会自动构建并发布 Release。
+签名通过环境变量注入：`MTX_STORE_FILE`、`MTX_STORE_PASSWORD`、`MTX_KEY_ALIAS`、`MTX_KEY_PASSWORD`。GitHub Actions 见 `.github/workflows/build.yml`，推送 `v*` 标签会自动构建并发布 Release。
 
 ## 许可证
 
