@@ -32,6 +32,7 @@ public final class GeckoSessionAdapters {
                                       GeckoSession.PermissionDelegate.MediaCallback callback);
         GeckoResult<Integer> onContentPermissionRequest(
                 GeckoSession.PermissionDelegate.ContentPermission permission);
+        GeckoResult<GeckoSession> onNewSession(String uri);
         GeckoResult<GeckoSession.PromptDelegate.PromptResponse> onFilePrompt(
                 GeckoSession.PromptDelegate.FilePrompt prompt);
     }
@@ -55,6 +56,11 @@ public final class GeckoSessionAdapters {
             public GeckoResult<String> onLoadError(GeckoSession s, String uri, WebRequestError error) {
                 cb.onLoadError(error == null ? 0 : error.code);
                 return null;
+            }
+
+            @Override
+            public GeckoResult<GeckoSession> onNewSession(GeckoSession s, String uri) {
+                return cb.onNewSession(uri);
             }
         });
 

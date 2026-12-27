@@ -88,6 +88,7 @@ class BrowserTab(
     private val onChanged: () -> Unit,
     private val requestPermissions: PermissionRequest,
     private val pickFiles: FilePickRequest,
+    private val newSession: (String) -> GeckoSession,
     private val onVisited: (String, String) -> Unit,
     private val onFullscreenChanged: (Boolean) -> Unit,
 ) {
@@ -244,6 +245,9 @@ class BrowserTab(
                 }
                 return result
             }
+
+            override fun onNewSession(uri: String): GeckoResult<GeckoSession> =
+                GeckoResult.fromValue(newSession(uri))
         })
     }
 
@@ -341,6 +345,7 @@ class BrowserController(
             onChanged = ::notifyChanged,
             requestPermissions = requestPermissions,
             pickFiles = pickFiles,
+            newSession = { uri -> newTab(uri).session },
             onVisited = { pageUrl, title -> prefs.addHistory(pageUrl, title) },
             onFullscreenChanged = { enabled -> onFullscreenChange?.invoke(enabled) },
         )
