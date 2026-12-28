@@ -144,7 +144,7 @@ fun BrowserScreen(controller: BrowserController, onExit: () -> Unit) {
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (active != null) {
-                    GeckoHost(active)
+                    GeckoHost(active, controller)
                     if (!active.hasRequestedPage()) {
                         HomePage(
                             engine = controller.prefs.engine,
@@ -328,17 +328,19 @@ private fun ProgressLine(progress: Int, loading: Boolean) {
 }
 
 @Composable
-private fun GeckoHost(tab: BrowserTab) {
+private fun GeckoHost(tab: BrowserTab, controller: BrowserController) {
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx ->
             GeckoView(ctx).apply {
                 setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW)
                 setSession(tab.session)
+                controller.attachHostView(this)
             }
         },
         update = { view ->
             if (view.session !== tab.session) view.setSession(tab.session)
+            if (controller.hostView !== view) controller.attachHostView(view)
         },
     )
 }
@@ -360,7 +362,7 @@ private fun HomePage(engine: SearchEngine, onGo: (String) -> Unit) {
         Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
             Spacer(Modifier.weight(1f))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OrbitMark()
+                GypsophilaMark()
                 Spacer(Modifier.width(14.dp))
                 Column {
                     Text("满天星", color = Ink.Paper, fontSize = 38.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
@@ -412,16 +414,22 @@ private fun HomePage(engine: SearchEngine, onGo: (String) -> Unit) {
 }
 
 @Composable
-private fun OrbitMark() {
+private fun GypsophilaMark() {
     Canvas(Modifier.size(58.dp)) {
-        drawCircle(Ink.Mint, radius = 11.dp.toPx(), center = Offset(size.width / 2, size.height / 2))
-        drawOval(
-            color = Ink.Amber,
-            topLeft = Offset(2.dp.toPx(), size.height / 2 - 14.dp.toPx()),
-            size = androidx.compose.ui.geometry.Size(size.width - 4.dp.toPx(), 28.dp.toPx()),
-            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.5.dp.toPx()),
+        val c = Offset(size.width / 2, size.height / 2)
+        val petals = listOf(
+            Offset(c.x, c.y - 13.dp.toPx()),
+            Offset(c.x + 12.dp.toPx(), c.y - 4.dp.toPx()),
+            Offset(c.x + 7.dp.toPx(), c.y + 10.dp.toPx()),
+            Offset(c.x - 7.dp.toPx(), c.y + 10.dp.toPx()),
+            Offset(c.x - 12.dp.toPx(), c.y - 4.dp.toPx()),
         )
-        drawCircle(Ink.Amber, radius = 3.5.dp.toPx(), center = Offset(size.width - 8.dp.toPx(), size.height / 2 - 5.dp.toPx()))
+        petals.forEachIndexed { i, p ->
+            drawCircle(if (i % 2 == 0) Ink.Mint else Color(0xFF9AF5DE), 8.dp.toPx(), p)
+        }
+        drawCircle(Ink.Amber, 6.dp.toPx(), c)
+        drawCircle(Ink.Amber.copy(alpha = .8f), 2.dp.toPx(), Offset(7.dp.toPx(), 8.dp.toPx()))
+        drawCircle(Ink.Mint.copy(alpha = .8f), 1.6.dp.toPx(), Offset(size.width - 7.dp.toPx(), size.height - 8.dp.toPx()))
     }
 }
 
@@ -603,6 +611,7 @@ private fun MenuPanel(
         Text("操作", color = Ink.Paper, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
         MenuRow("新标签页", "＋") { controller.newTab(null); onClose() }
+        MenuRow("新建隐私标签", "◐") { controller.newTab(null, true); onClose() }
         MenuRow("标签页", "${controller.tabs.size}") { onTabs() }
         MenuRow(if (tab?.bookmarked == true) "取消收藏" else "收藏此页", if (tab?.bookmarked == true) "★" else "☆") {
             controller.toggleBookmark(tab)
@@ -613,6 +622,9 @@ private fun MenuPanel(
         MenuRow("下载管理", "${controller.prefs.downloads.size}") { onDownloads() }
         MenuRow("刷新页面", "↻") { tab?.reload(); onClose() }
         MenuRow("页内查找", "⌕") { onFind() }
+        MenuRow("复制当前链接", "⧉") { controller.copyActiveUrl(); onClose() }
+        MenuRow("打印 / 另存 PDF", "▣") { controller.printPage(tab); onClose() }
+        MenuRow("整页截图", "▧") { controller.captureFullPage(); onClose() }
         MenuRow("分享链接", "↗") { onShare(); onClose() }
         MenuRow("系统浏览器打开", "↗") { onExternal(); onClose() }
         MenuRow(if (controller.prefs.desktopMode) "切换回手机模式" else "切换电脑模式", "▤") {
@@ -657,7 +669,11 @@ private fun TabsPanel(controller: BrowserController, onClose: () -> Unit) {
                 Box(Modifier.size(9.dp).clip(CircleShape).background(if (current) Ink.Mint else Ink.Muted))
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(tab.title.ifBlank { "新标签页" }, color = Ink.Paper, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        (if (tab.isPrivate) "隐私 · " else "") + tab.title.ifBlank { "新标签页" },
+                        color = Ink.Paper, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
                     Text(hostOf(tab.url).ifBlank { "空白页" }, color = Ink.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Text("×", color = Ink.Muted, fontSize = 18.sp, modifier = Modifier.clickable { controller.close(tab) }.padding(8.dp))
@@ -785,6 +801,14 @@ private fun SettingsPanel(controller: BrowserController, onClose: () -> Unit) {
         ToggleRow("电脑模式 User-Agent", p.desktopMode) { p.desktopMode = it; controller.active?.setDesktop(it) }
         ToggleRow("深色网页配色", p.darkPages) { controller.setDarkPages(it) }
         ToggleRow("跟踪保护与广告拦截", p.trackingProtection) { controller.setTrackingProtection(it) }
+        Spacer(Modifier.height(14.dp))
+        Text("隐私与安全", color = Ink.Muted, fontSize = 12.sp)
+        ToggleRow("HTTPS 优先模式", p.httpsOnly) { controller.setHttpsOnly(it) }
+        ToggleRow("允许 Cookie", p.cookiesAllowed) { controller.setCookiesAllowed(it) }
+        ToggleRow("安全浏览拦截", p.safeBrowsing) { controller.setSafeBrowsing(it) }
+        ToggleRow("全局隐私控制 GPC", p.globalPrivacy) { controller.setGlobalPrivacy(it) }
+        ToggleRow("双击缩放", p.doubleTapZoom) { controller.setDoubleTapZoom(it) }
+        MenuRow("清除缓存、Cookie 与网站存储", "清") { controller.clearBrowsingData() }
         Spacer(Modifier.height(14.dp))
         Text("满天星浏览器 0.1.2", color = Ink.Paper, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Text("内核：满天星 0902 / Gecko 162 / arm64", color = Ink.Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))

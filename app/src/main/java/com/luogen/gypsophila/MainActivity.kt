@@ -17,6 +17,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.luogen.gypsophila.browser.BrowserController
+import com.luogen.gypsophila.browser.WebNotifications
 import com.luogen.gypsophila.ui.BrowserScreen
 import com.luogen.gypsophila.ui.GypsophilaTheme
 import com.luogen.gypsophila.ui.Ink
@@ -99,10 +100,34 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        intent?.getStringExtra("web_notification_tag")?.let { tag ->
+            WebNotifications.click(this, tag)
+            return
+        }
         val url = intent?.dataString ?: return
         if (url.startsWith("http://") || url.startsWith("https://")) {
             controller.active?.load(url) ?: run { controller.newTab(url) }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        controller.onHostStart()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        controller.onHostResume()
+    }
+
+    override fun onPause() {
+        controller.onHostPause()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        controller.onHostStop()
+        super.onStop()
     }
 
     override fun onDestroy() {

@@ -38,6 +38,26 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("tracking_protection", true)
         set(value) { sp.edit().putBoolean("tracking_protection", value).apply() }
 
+    var httpsOnly: Boolean
+        get() = sp.getBoolean("https_only", false)
+        set(value) { sp.edit().putBoolean("https_only", value).apply() }
+
+    var cookiesAllowed: Boolean
+        get() = sp.getBoolean("cookies_allowed", true)
+        set(value) { sp.edit().putBoolean("cookies_allowed", value).apply() }
+
+    var safeBrowsing: Boolean
+        get() = sp.getBoolean("safe_browsing", true)
+        set(value) { sp.edit().putBoolean("safe_browsing", value).apply() }
+
+    var globalPrivacy: Boolean
+        get() = sp.getBoolean("global_privacy", true)
+        set(value) { sp.edit().putBoolean("global_privacy", value).apply() }
+
+    var doubleTapZoom: Boolean
+        get() = sp.getBoolean("double_tap_zoom", true)
+        set(value) { sp.edit().putBoolean("double_tap_zoom", value).apply() }
+
     var lastHome: String
         get() = sp.getString("last_home", "") ?: ""
         set(value) { sp.edit().putString("last_home", value).apply() }

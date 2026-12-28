@@ -3,10 +3,18 @@ package com.luogen.gypsophila.browser
 import android.Manifest
 import android.app.Activity
 import android.app.DownloadManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
+import android.print.PrintAttributes
+import android.print.PrintManager
+import android.provider.MediaStore
 import android.webkit.URLUtil
 import android.widget.Toast
 import androidx.compose.runtime.getValue
@@ -14,11 +22,17 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import org.mozilla.geckoview.ContentBlocking
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
+import org.mozilla.geckoview.GeckoViewPrintDocumentAdapter
 import org.mozilla.geckoview.GeckoRuntimeSettings
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
+import org.mozilla.geckoview.GeckoView
+import org.mozilla.geckoview.StorageController
+import org.mozilla.geckoview.WebNotification
+import org.mozilla.geckoview.WebNotificationDelegate
 import org.mozilla.geckoview.WebRequestError
 import org.mozilla.geckoview.WebResponse
 import java.io.File
@@ -38,6 +52,24 @@ object Engine {
         builder.loginAutofillEnabled(true)
         builder.fontSizeFactor(1.0f)
         builder.preferredColorScheme(GeckoRuntimeSettings.COLOR_SCHEME_DARK)
+        builder.globalPrivacyControlEnabled(prefs.globalPrivacy)
+        builder.doubleTapZoomingEnabled(prefs.doubleTapZoom)
+        builder.allowInsecureConnections(
+            if (prefs.httpsOnly) GeckoRuntimeSettings.HTTPS_ONLY
+            else GeckoRuntimeSettings.ALLOW_ALL
+        )
+        val blocking = ContentBlocking.Settings.Builder()
+            .cookieBehavior(
+                if (prefs.cookiesAllowed) ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS
+                else ContentBlocking.CookieBehavior.ACCEPT_NONE
+            )
+            .cookieBehaviorPrivateMode(ContentBlocking.CookieBehavior.ACCEPT_NON_TRACKERS)
+            .safeBrowsing(
+                if (prefs.safeBrowsing) ContentBlocking.SafeBrowsing.DEFAULT
+                else ContentBlocking.SafeBrowsing.NONE
+            )
+            .build()
+        builder.contentBlocking(blocking)
         val r = runCatching { GeckoRuntime.create(app, builder.build()) }
             .getOrElse { GeckoRuntime.getDefault(app) }
         runtime = r
@@ -82,6 +114,7 @@ typealias FilePickRequest = (Array<String>, (Array<Uri>?) -> Unit) -> Unit
 
 class BrowserTab(
     val id: Long,
+    val isPrivate: Boolean,
     private val context: Context,
     private val prefs: Prefs,
     val session: GeckoSession,
@@ -310,7 +343,38 @@ class BrowserTab(
         session.reload()
         onChanged()
     }
-    fun close() { runCatching { session.close() } }
+    fun setActive(active: Boolean) {
+        runCatching { if (session.isOpen) session.setActive(active) }
+    }
+
+    fun setFocused(focused: Boolean) {
+        runCatching { if (session.isOpen) session.setFocused(focused) }
+    }
+
+    fun printDocument(onDone: (Boolean) -> Unit) {
+        session.saveAsPdf().accept({ input ->
+            if (input == null) {
+                onDone(false)
+            } else {
+                runCatching {
+                    (context as? android.app.Activity)?.runOnUiThread {
+                        val manager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
+                        manager.print(
+                            "满天星网页",
+                            GeckoViewPrintDocumentAdapter(input, context),
+                            PrintAttributes.Builder().build()
+                        )
+                        onDone(true)
+                    } ?: onDone(false)
+                }.onFailure { onDone(false) }
+            }
+        }, { onDone(false) })
+    }
+
+    fun close() {
+        runCatching { session.setActive(false) }
+        runCatching { session.close() }
+    }
 
     private fun download(response: WebResponse) {
         runCatching {
@@ -333,7 +397,7 @@ class BrowserTab(
             prefs.addDownload(id, name, response.uri)
             Toast.makeText(context, "已加入下载：$name", Toast.LENGTH_SHORT).show()
         }.onFailure {
-            Toast.makeText(context, "下载失败：${it.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "下载失败：${it?.message ?: "未知错误"}", Toast.LENGTH_LONG).show()
         }
     }
 }
@@ -350,39 +414,242 @@ class BrowserController(
     var revision by mutableIntStateOf(0)
         private set
     var onFullscreenChange: ((Boolean) -> Unit)? = null
+    var hostView: GeckoView? = null
+        private set
     private var nextId = 1L
+    private var hostVisible = false
+    private var hostFocused = false
 
     val active: BrowserTab? get() = tabs.firstOrNull { it.id == activeId }
 
-    init { newTab(null) }
+    init {
+        newTab(null)
+        Engine.get(activity, prefs).webNotificationDelegate = object : WebNotificationDelegate {
+            override fun onShowNotification(notification: WebNotification) {
+                activity.runOnUiThread { WebNotifications.show(activity, notification) }
+            }
 
-    fun newTab(url: String? = null): BrowserTab {
+            override fun onCloseNotification(notification: WebNotification) {
+                activity.runOnUiThread { WebNotifications.close(activity, notification) }
+            }
+        }
+    }
+
+    fun newTab(url: String? = null, privateMode: Boolean = false): BrowserTab {
+        active?.setActive(false)
+        active?.setFocused(false)
         val id = nextId++
+        val session = GeckoSession(
+            GeckoSessionSettings.Builder().usePrivateMode(privateMode).build()
+        )
         val tab = BrowserTab(
             id = id,
+            isPrivate = privateMode,
             context = activity,
             prefs = prefs,
-            session = GeckoSession(),
+            session = session,
             onChanged = ::notifyChanged,
             requestPermissions = requestPermissions,
             pickFiles = pickFiles,
-            newSession = { uri -> newTab(uri).session },
+            newSession = { uri -> newTab(uri, privateMode).session },
             onVisited = { pageUrl, title -> prefs.addHistory(pageUrl, title) },
             onFullscreenChanged = { enabled -> onFullscreenChange?.invoke(enabled) },
         )
         tabs.add(tab)
         activeId = id
+        if (hostVisible) {
+            tab.setActive(true)
+            tab.setFocused(hostFocused)
+        }
         if (!url.isNullOrBlank()) tab.load(url)
         return tab
     }
 
-    fun select(tab: BrowserTab) { activeId = tab.id; notifyChanged() }
+    fun select(tab: BrowserTab) {
+        if (tab.id == activeId) return
+        active?.setActive(false)
+        active?.setFocused(false)
+        activeId = tab.id
+        if (hostVisible) {
+            tab.setActive(true)
+            tab.setFocused(hostFocused)
+        }
+        hostView?.invalidate()
+        notifyChanged()
+    }
+
     fun close(tab: BrowserTab) {
         tab.close()
         tabs.remove(tab)
         if (tabs.isEmpty()) newTab(null)
-        if (activeId == tab.id) activeId = tabs.lastOrNull()?.id
+        if (activeId == tab.id) {
+            activeId = tabs.lastOrNull()?.id
+            if (hostVisible) {
+                active?.setActive(true)
+                active?.setFocused(hostFocused)
+            }
+        }
         notifyChanged()
+    }
+
+    fun attachHostView(view: GeckoView) {
+        hostView = view
+        if (hostVisible) {
+            active?.setActive(true)
+            active?.setFocused(hostFocused)
+            view.requestFocus()
+            view.invalidate()
+        }
+    }
+
+    fun onHostStart() {
+        hostVisible = true
+        tabs.forEach { it.setActive(it.id == activeId) }
+        hostView?.invalidate()
+    }
+
+    fun onHostResume() {
+        hostFocused = true
+        active?.setActive(true)
+        active?.setFocused(true)
+        // TextureView 的 Surface 在后台可能被系统回收；回到前台主动申请新 Surface，
+        // 否则会出现“页面还在但不能滑动、重新搜索空白”的假死。
+        hostView?.requestNewSurface()
+        hostView?.requestFocus()
+        hostView?.invalidate()
+    }
+
+    fun onHostPause() {
+        hostFocused = false
+        active?.setFocused(false)
+    }
+
+    fun onHostStop() {
+        hostVisible = false
+        tabs.forEach {
+            it.setActive(false)
+            it.setFocused(false)
+        }
+    }
+
+    fun setHttpsOnly(enabled: Boolean) {
+        prefs.httpsOnly = enabled
+        Engine.get(activity, prefs).settings.setAllowInsecureConnections(
+            if (enabled) GeckoRuntimeSettings.HTTPS_ONLY else GeckoRuntimeSettings.ALLOW_ALL
+        )
+        active?.reload()
+        notifyChanged()
+    }
+
+    fun setCookiesAllowed(enabled: Boolean) {
+        prefs.cookiesAllowed = enabled
+        Engine.get(activity, prefs).settings.contentBlocking.setCookieBehavior(
+            if (enabled) ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS
+            else ContentBlocking.CookieBehavior.ACCEPT_NONE
+        )
+        active?.reload()
+        notifyChanged()
+    }
+
+    fun setSafeBrowsing(enabled: Boolean) {
+        prefs.safeBrowsing = enabled
+        Engine.get(activity, prefs).settings.contentBlocking.setSafeBrowsing(
+            if (enabled) ContentBlocking.SafeBrowsing.DEFAULT else ContentBlocking.SafeBrowsing.NONE
+        )
+        notifyChanged()
+    }
+
+    fun setGlobalPrivacy(enabled: Boolean) {
+        prefs.globalPrivacy = enabled
+        Engine.get(activity, prefs).settings.setGlobalPrivacyControl(enabled)
+        notifyChanged()
+    }
+
+    fun setDoubleTapZoom(enabled: Boolean) {
+        prefs.doubleTapZoom = enabled
+        Engine.get(activity, prefs).settings.setDoubleTapZoomingEnabled(enabled)
+        notifyChanged()
+    }
+
+    fun clearBrowsingData() {
+        val flags = StorageController.ClearFlags.COOKIES or
+            StorageController.ClearFlags.NETWORK_CACHE or
+            StorageController.ClearFlags.IMAGE_CACHE or
+            StorageController.ClearFlags.DOM_STORAGES
+        Engine.get(activity, prefs).storageController.clearData(flags).accept({
+            activity.runOnUiThread {
+                Toast.makeText(activity, "已清除缓存、Cookie 与网站存储", Toast.LENGTH_SHORT).show()
+            }
+        }, {
+            activity.runOnUiThread {
+                Toast.makeText(activity, "清除失败：${it?.message ?: "未知错误"}", Toast.LENGTH_LONG).show()
+            }
+        })
+    }
+
+    fun copyActiveUrl() {
+        val url = active?.url?.takeIf { it.isNotBlank() && it != "about:blank" }
+        if (url == null) {
+            Toast.makeText(activity, "当前还没有可复制的链接", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("网页链接", url))
+        Toast.makeText(activity, "链接已复制", Toast.LENGTH_SHORT).show()
+    }
+
+    fun printPage(tab: BrowserTab?) {
+        if (tab == null || !tab.hasRequestedPage()) return
+        tab.printDocument { ok ->
+            activity.runOnUiThread {
+                Toast.makeText(activity, if (ok) "已打开打印/另存 PDF" else "PDF 生成失败", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun captureFullPage() {
+        val view = hostView
+        if (view == null) {
+            Toast.makeText(activity, "页面视图还没准备好", Toast.LENGTH_SHORT).show()
+            return
+        }
+        view.captureFullPage().accept({ bitmap ->
+            if (bitmap == null) {
+                activity.runOnUiThread { Toast.makeText(activity, "截图失败", Toast.LENGTH_SHORT).show() }
+            } else {
+                val saved = runCatching { saveBitmap(bitmap) }.getOrNull()
+                activity.runOnUiThread {
+                    Toast.makeText(
+                        activity,
+                        if (saved != null) "整页截图已保存：$saved" else "截图保存失败",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }, {
+            activity.runOnUiThread { Toast.makeText(activity, "截图失败：${it?.message ?: "未知错误"}", Toast.LENGTH_LONG).show() }
+        })
+    }
+
+    private fun saveBitmap(bitmap: Bitmap): String {
+        val name = "gypsophila-${System.currentTimeMillis()}.png"
+        if (Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Gypsophila")
+            }
+            val uri = activity.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: return ""
+            activity.contentResolver.openOutputStream(uri)?.use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+            return "相册/Gypsophila/$name"
+        }
+        val dir = File(activity.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "Gypsophila").apply { mkdirs() }
+        val file = File(dir, name)
+        file.outputStream().use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
+        return file.absolutePath
     }
 
     fun setJavascript(enabled: Boolean) {
@@ -450,7 +717,7 @@ class BrowserController(
                 }
                 activity.startActivity(intent)
             }
-        }.onFailure { Toast.makeText(activity, "无法打开：${it.message}", Toast.LENGTH_LONG).show() }
+        }.onFailure { Toast.makeText(activity, "无法打开：${it?.message ?: "未知错误"}", Toast.LENGTH_LONG).show() }
     }
 
     fun removeDownload(entry: DownloadEntry) {
