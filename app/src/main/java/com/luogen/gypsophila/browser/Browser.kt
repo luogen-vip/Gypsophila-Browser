@@ -54,6 +54,7 @@ object Engine {
         builder.preferredColorScheme(GeckoRuntimeSettings.COLOR_SCHEME_DARK)
         builder.globalPrivacyControlEnabled(prefs.globalPrivacy)
         builder.doubleTapZoomingEnabled(prefs.doubleTapZoom)
+        builder.automaticFontSizeAdjustment(prefs.autoFontSize)
         builder.allowInsecureConnections(
             if (prefs.httpsOnly) GeckoRuntimeSettings.HTTPS_ONLY
             else GeckoRuntimeSettings.ALLOW_ALL
@@ -72,6 +73,8 @@ object Engine {
         builder.contentBlocking(blocking)
         val r = runCatching { GeckoRuntime.create(app, builder.build()) }
             .getOrElse { GeckoRuntime.getDefault(app) }
+        runCatching { r.settings.setFingerprintingProtection(prefs.fingerprintProtection) }
+        runCatching { r.settings.setDohAutoselectEnabled(prefs.dohAutoselect) }
         runtime = r
         return r
     }
@@ -568,6 +571,24 @@ class BrowserController(
     fun setDoubleTapZoom(enabled: Boolean) {
         prefs.doubleTapZoom = enabled
         Engine.get(activity, prefs).settings.setDoubleTapZoomingEnabled(enabled)
+        notifyChanged()
+    }
+
+    fun setFingerprintProtection(enabled: Boolean) {
+        prefs.fingerprintProtection = enabled
+        Engine.get(activity, prefs).settings.setFingerprintingProtection(enabled)
+        notifyChanged()
+    }
+
+    fun setDohAutoselect(enabled: Boolean) {
+        prefs.dohAutoselect = enabled
+        Engine.get(activity, prefs).settings.setDohAutoselectEnabled(enabled)
+        notifyChanged()
+    }
+
+    fun setAutoFontSize(enabled: Boolean) {
+        prefs.autoFontSize = enabled
+        Engine.get(activity, prefs).settings.setAutomaticFontSizeAdjustment(enabled)
         notifyChanged()
     }
 

@@ -58,6 +58,18 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("double_tap_zoom", true)
         set(value) { sp.edit().putBoolean("double_tap_zoom", value).apply() }
 
+    var fingerprintProtection: Boolean
+        get() = sp.getBoolean("fingerprint_protection", true)
+        set(value) { sp.edit().putBoolean("fingerprint_protection", value).apply() }
+
+    var dohAutoselect: Boolean
+        get() = sp.getBoolean("doh_autoselect", true)
+        set(value) { sp.edit().putBoolean("doh_autoselect", value).apply() }
+
+    var autoFontSize: Boolean
+        get() = sp.getBoolean("auto_font_size", true)
+        set(value) { sp.edit().putBoolean("auto_font_size", value).apply() }
+
     var lastHome: String
         get() = sp.getString("last_home", "") ?: ""
         set(value) { sp.edit().putString("last_home", value).apply() }

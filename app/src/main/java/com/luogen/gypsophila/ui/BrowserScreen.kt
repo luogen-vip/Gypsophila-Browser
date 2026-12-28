@@ -808,6 +808,9 @@ private fun SettingsPanel(controller: BrowserController, onClose: () -> Unit) {
         ToggleRow("安全浏览拦截", p.safeBrowsing) { controller.setSafeBrowsing(it) }
         ToggleRow("全局隐私控制 GPC", p.globalPrivacy) { controller.setGlobalPrivacy(it) }
         ToggleRow("双击缩放", p.doubleTapZoom) { controller.setDoubleTapZoom(it) }
+        ToggleRow("指纹保护", p.fingerprintProtection) { controller.setFingerprintProtection(it) }
+        ToggleRow("DoH 自动选择", p.dohAutoselect) { controller.setDohAutoselect(it) }
+        ToggleRow("自动字体缩放", p.autoFontSize) { controller.setAutoFontSize(it) }
         MenuRow("清除缓存、Cookie 与网站存储", "清") { controller.clearBrowsingData() }
         Spacer(Modifier.height(14.dp))
         Text("满天星浏览器 0.1.2", color = Ink.Paper, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
