@@ -8,3 +8,4 @@ local.properties
 *.jks
 *.hprof
 .DS_Store
+app/libs/geckoview-release.aar

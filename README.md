@@ -3,7 +3,7 @@
 一套从零开始写的安卓浏览器，渲染内核固定为满天星 GeckoView。它不复用青枫浏览器的界面、页面代码或资源，包名、主题、会话管理和交互都是新写的，专门按 Gecko 的能力设计。
 
 - 包名：`com.luogen.gypsophila`
-- 版本：`0.1.4`
+- 版本：`0.1.5`
 - 仅 `arm64-v8a`
 - 最低 Android 8.0（API 26）
 - 应用名：满天星浏览器
@@ -13,15 +13,19 @@
 
 当前固定使用 `luogen-vip/runner-specs` 最新已发布的安卓 release AAR：
 
-- Release：`gypsophila-android-v0.1-20261227-0902`
+- Gecko：162.0.2
+- 构建 run：`52209057313`
+
+- Release：`gypsophila-android-v0.1-20261228-0559`
 - 文件：`geckoview-release.aar`（arm64 优化版，不是 debug）
-- 原始大小：88,609,535 bytes
-- 原始 SHA-256：`88b19c6f08d6461b8a9447a3ed134dc8a808b222ce3903225b3229a62a16676e`
+- 原始大小：138,369,124 bytes
+- 原始 SHA-256：`611b62b2bd32170c83d22c06d79fff48e32756171ec7437257d866af484e1e62`
 - 位置：`app/libs/geckoview-release.aar`
+- APK 内 `libxul.so` SHA-256：`da510ed9a1eda84f7e723c3dd58b7254e1794fef35fb9df903e672f2dae54dc1`
 
-官方 AAR 元数据要求 `compileSdk 37`；本工程用 `compileSdk 35`，只把 AAR 内 `aar-metadata.properties` 的 `minCompileSdk` 改为 35，`classes.jar` 与 JNI `.so` 未改动。成品 APK 内 `libxul.so` 已与原始 0902 AAR 比对，SHA-256 完全一致。
+官方 AAR 元数据要求 `compileSdk 37`；本工程用 `compileSdk 35`，只把 AAR 内 `aar-metadata.properties` 的 `minCompileSdk` 改为 35，`classes.jar` 与 JNI `.so` 未改动。成品 APK 内 `libxul.so` 已与原始 0559 AAR 比对，SHA-256 完全一致。
 
-`gypsophila-pgo-20261227-1244` 是桌面 x86-64 PGO 引擎包，不是安卓 GeckoView AAR，不能直接塞进安卓浏览器；安卓端当前最新仍是 0902。等发布 PGO 版安卓 AAR 后，直接替换 `app/libs/geckoview-release.aar` 即可。
+`gypsophila-pgo-20261227-1244` 是桌面 x86-64 PGO 引擎包，不是安卓 GeckoView AAR，不能直接塞进安卓浏览器；安卓端当前最新是 0559。等发布 PGO 版安卓 AAR 后，直接替换 `app/libs/geckoview-release.aar` 即可。
 
 ## 已接入
 
@@ -62,9 +66,14 @@
 
 ## 构建
 
+内核 AAR 有 138 MB，超过 GitHub 单文件限制，因此不放进仓库；构建前先下载并校验：
+
 ```bash
+bash scripts/fetch-kernel.sh
 ./gradlew assembleRelease
 ```
+
+脚本会从 `gypsophila-android-v0.1-20261228-0559` Release 下载，校验官方 SHA-256，并只修改 AAR 元数据里的 `minCompileSdk=35`，不动 `classes.jar` 和 JNI `.so`。GitHub Actions 已自动执行这一步。
 
 签名通过环境变量注入：`MTX_STORE_FILE`、`MTX_STORE_PASSWORD`、`MTX_KEY_ALIAS`、`MTX_KEY_PASSWORD`。GitHub Actions 见 `.github/workflows/build.yml`，推送 `v*` 标签会自动构建并发布 Release。
 

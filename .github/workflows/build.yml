@@ -28,6 +28,9 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Download GeckoView kernel
+        run: bash scripts/fetch-kernel.sh
+
       - name: Decode signing keystore
         env:
           KEYSTORE_B64: ${{ secrets.MTX_KEYSTORE_B64 }}
@@ -64,7 +67,7 @@ jobs:
           body: |
             ## 满天星浏览器 ${{ github.ref_name }}
 
-            基于 `gypsophila-android-v0.1-20261227-0902` 的 `geckoview-release.aar`，arm64，包名 `com.luogen.gypsophila`。
+            基于 `gypsophila-android-v0.1-20261228-0559` 的 `geckoview-release.aar`（Gecko 162.0.2），arm64，包名 `com.luogen.gypsophila`。
 
             本版修复：
             - 切到其他 App 再切回来时，网页假死、不能滑动、重新搜索空白；现在在前后台切换时管理 `GeckoSession` 的 active/focused，并在回前台申请新 Surface。
