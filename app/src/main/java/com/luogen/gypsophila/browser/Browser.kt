@@ -132,7 +132,14 @@ class BrowserTab(
             override fun onCanGoBack(value: Boolean) { canBack = value; onChanged() }
             override fun onCanGoForward(value: Boolean) { canForward = value; onChanged() }
             override fun onLoadError(code: Int) {
-                error = "网页加载失败（$code）"
+                error = when (code) {
+                    51 -> "连接超时（错误 51）"
+                    37 -> "找不到服务器（错误 37）"
+                    35 -> "连接被中断（错误 35）"
+                    67 -> "连接被拒绝（错误 67）"
+                    115 -> "设备当前没有网络（错误 115）"
+                    else -> "网页加载失败（$code）"
+                }
                 loading = false
                 onChanged()
             }

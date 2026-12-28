@@ -93,11 +93,34 @@ class Prefs(context: Context) {
         if (raw.isEmpty()) return "about:blank"
         if (raw.startsWith("http://") || raw.startsWith("https://") || raw.startsWith("file://") ||
             raw.startsWith("about:") || raw.startsWith("data:") || raw.startsWith("javascript:")) return raw
-        val isDomain = Regex("^[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)+(?:[:/?#].*)?$").matches(raw) ||
-            raw.startsWith("localhost") || Regex("^[0-9.]+(?::[0-9]+)?(?:/.*)?$").matches(raw)
-        if (isDomain) return if (raw.startsWith("localhost") || raw.matches(Regex("^[0-9.]+(?::[0-9]+)?(?:/.*)?"))) "http://$raw" else "https://$raw"
+        if (looksLikeBareHost(raw)) {
+            return if (raw.startsWith("localhost") || raw.firstOrNull()?.isDigit() == true) "http://$raw" else "https://$raw"
+        }
         val query = java.net.URLEncoder.encode(raw, Charsets.UTF_8)
         return engine.template.format(query)
+    }
+
+    /**
+     * 只有真正像主机名的输入才直接打开。
+     * 以前把 [0-9.]+ 一律当网址，导致“0.0.0.5”这类文字被送到 http://0.0.0.5，
+     * 最后只能等到网络超时；这不是内核问题，是输入识别问题。
+     */
+    private fun looksLikeBareHost(raw: String): Boolean {
+        if (raw.startsWith("localhost")) return true
+
+        val ipv4 = Regex("^\\d{1,3}(?:\\.\\d{1,3}){3}(?::\\d{1,5})?(?:[/?#].*)?$")
+        if (ipv4.matches(raw)) {
+            val host = raw.substringBefore(':').substringBefore('/').substringBefore('?').substringBefore('#')
+            val octets = host.split('.').mapNotNull { it.toIntOrNull() }
+            // 0.x.x.x 是保留网段，也更像版本号/普通数字，不应直接当网址打开。
+            return octets.size == 4 && octets.all { it in 0..255 } && octets[0] != 0
+        }
+
+        val domain = Regex("^[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)+(?::[0-9]{1,5})?(?:[/?#].*)?$")
+        if (!domain.matches(raw)) return false
+        val host = raw.substringBefore(':').substringBefore('/').substringBefore('?').substringBefore('#')
+        val labels = host.split('.')
+        return labels.size >= 2 && labels.last().any { it.isLetter() }
     }
 
     private fun isWebUrl(url: String): Boolean =
