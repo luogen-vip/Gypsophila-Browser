@@ -254,12 +254,26 @@ class BrowserTab(
     fun load(input: String) {
         val target = prefs.normalize(input)
         error = null
-        loading = true
-        progress = 3
-        hasPage = true
+        if (target == "about:blank") {
+            url = "about:blank"
+            title = "新标签页"
+            loading = false
+            progress = 0
+            hasPage = false
+        } else {
+            // 先把地址栏和首页遮罩切走，再交给 Gecko 发起请求。
+            // 否则搜索页在收到 onLocation 回调前，首页会一直盖在 GeckoView 上面。
+            url = target
+            title = "正在加载…"
+            loading = true
+            progress = 3
+            hasPage = true
+        }
         session.loadUri(target)
         onChanged()
     }
+
+    fun hasRequestedPage(): Boolean = url.isNotBlank() && url != "about:blank"
 
     fun reload() { error = null; progress = 3; loading = true; session.reload(); onChanged() }
     fun stop() { session.stop(); loading = false; onChanged() }

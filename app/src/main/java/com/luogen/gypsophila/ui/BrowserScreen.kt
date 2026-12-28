@@ -145,7 +145,7 @@ fun BrowserScreen(controller: BrowserController, onExit: () -> Unit) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (active != null) {
                     GeckoHost(active)
-                    if (active.url.isBlank() || active.url == "about:blank") {
+                    if (!active.hasRequestedPage()) {
                         HomePage(
                             engine = controller.prefs.engine,
                             onGo = { active.load(it) },
@@ -786,7 +786,7 @@ private fun SettingsPanel(controller: BrowserController, onClose: () -> Unit) {
         ToggleRow("深色网页配色", p.darkPages) { controller.setDarkPages(it) }
         ToggleRow("跟踪保护与广告拦截", p.trackingProtection) { controller.setTrackingProtection(it) }
         Spacer(Modifier.height(14.dp))
-        Text("满天星浏览器 0.1.0", color = Ink.Paper, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text("满天星浏览器 0.1.1", color = Ink.Paper, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Text("内核：满天星 0902 / Gecko 162 / arm64", color = Ink.Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
         Text("全部页面与会话由 GeckoSession 渲染，不复用系统 WebView。", color = Ink.Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
         Text("相机、麦克风、定位、通知和文件上传已接 Gecko 原生回调。", color = Ink.Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
